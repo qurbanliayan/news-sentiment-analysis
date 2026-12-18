@@ -20,73 +20,96 @@ news_sources = {
     "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml"
 }
 
-if st.button("Run Analysis"):
+@st.cache_data(ttl=600)
+def collect_news():
 
     news_list = []
 
-    with st.spinner("Collecting and analyzing news..."):
+    for source, url in news_sources.items():
 
-        for source, url in news_sources.items():
+        feed = feedparser.parse(url)
 
-            feed = feedparser.parse(url)
+        for entry in feed.entries:
 
-            for entry in feed.entries:
+            title = entry.get("title", "")
+            description = entry.get("summary", "")
+            link = entry.get("link", "")
 
-                title = entry.get("title", "")
-                description = entry.get("summary", "")
-                link = entry.get("link", "")
+            text = title + " " + description
 
-                text = title + " " + description
+            score = analyzer.polarity_scores(text)["compound"]
 
-                score = analyzer.polarity_scores(text)["compound"]
+            if score >= 0.05:
+                sentiment = "Positive"
+            elif score <= -0.05:
+                sentiment = "Negative"
+            else:
+                sentiment = "Neutral"
 
-                if score >= 0.05:
-                    sentiment = "Positive"
-                elif score <= -0.05:
-                    sentiment = "Negative"
-                else:
-                    sentiment = "Neutral"
-
-                news_list.append({
-                    "Source": source,
-                    "Title": title,
-                    "Sentiment_Score": score,
-                    "Sentiment": sentiment,
-                    "Link": link
-                })
+            news_list.append({
+                "Source": source,
+                "Title": title,
+                "Sentiment_Score": score,
+                "Sentiment": sentiment,
+                "Link": link
+            })
 
     df = pd.DataFrame(news_list)
 
     if not df.empty:
-
         df = df.drop_duplicates(subset=["Link"])
 
-        st.subheader("Analysis Results")
+    return df
 
-        col1, col2, col3 = st.columns(3)
 
-        col1.metric("Positive", len(df[df["Sentiment"] == "Positive"]))
-        col2.metric("Negative", len(df[df["Sentiment"] == "Negative"]))
-        col3.metric("Neutral", len(df[df["Sentiment"] == "Neutral"]))
+with st.spinner("Collecting and analyzing news..."):
 
-        st.subheader("News Articles")
+    df = collect_news()
 
-        for _, row in df.iterrows():
+if not df.empty:
 
-            if row["Sentiment"] == "Positive":
-                st.success("POSITIVE")
-            elif row["Sentiment"] == "Negative":
-                st.error("NEGATIVE")
-            else:
-                st.info("NEUTRAL")
+    st.success("News analysis completed!")
 
-            st.write("**" + row["Title"] + "**")
-            st.write("Source:", row["Source"])
-            st.write("Sentiment Score:", round(row["Sentiment_Score"], 4))
-            st.markdown(f"[Read Full Article]({row['Link']})")
-            st.divider()
+    col1, col2, col3 = st.columns(3)
 
-        st.write("Total News:", len(df))
+    col1.metric(
+        "Positive",
+        len(df[df["Sentiment"] == "Positive"])
+    )
 
-    else:
-        st.warning("No news articles were collected.")
+    col2.metric(
+        "Negative",
+        len(df[df["Sentiment"] == "Negative"])
+    )
+
+    col3.metric(
+        "Neutral",
+        len(df[df["Sentiment"] == "Neutral"])
+    )
+
+    st.subheader("News Articles")
+
+    for _, row in df.iterrows():
+
+        if row["Sentiment"] == "Positive":
+            st.success("POSITIVE")
+
+        elif row["Sentiment"] == "Negative":
+            st.error("NEGATIVE")
+
+        else:
+            st.info("NEUTRAL")
+
+        st.write("**" + row["Title"] + "**")
+        st.write("Source:", row["Source"])
+        st.write("Sentiment Score:", round(row["Sentiment_Score"], 4))
+        st.markdown(f"[Read Full Article]({row['Link']})")
+
+        st.divider()
+
+    st.write("Total News:", len(df))
+
+else:
+    st.warning("No news articles were collected.")
+
+st.caption("News automatically refreshes every 10 minutes.")
